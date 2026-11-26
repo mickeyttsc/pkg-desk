@@ -1,4 +1,4 @@
-# ekko-studio-fpk · 维护文档
+# pkg-desk · 维护文档
 
 > 面向维护者（构建链路 / 门禁 / 历史坑位）。用户向说明见 [README.md](README.md)。
 
@@ -33,30 +33,26 @@ TOK=$(cat ~/.config/github/token)
 # 手动触发构建（version 留空则用 manifest 里的版本号）
 curl -X POST -H "Authorization: Bearer ***" \
   -H "Accept: application/vnd.github+json" \
-  https://api.github.com/repos/mickeyttsc/ekko-studio-fpk/actions/workflows/build.yml/dispatches \
+  https://api.github.com/repos/mickeyttsc/pkg-desk/actions/workflows/build.yml/dispatches \
   -d '{"ref":"main"}'
 
 # 手动触发上游巡检
 curl -X POST -H "Authorization: Bearer ***" \
   -H "Accept: application/vnd.github+json" \
-  https://api.github.com/repos/mickeyttsc/ekko-studio-fpk/actions/workflows/auto-update.yml/dispatches \
+  https://api.github.com/repos/mickeyttsc/pkg-desk/actions/workflows/auto-update.yml/dispatches \
   -d '{"ref":"main"}'
 
 # 查最近运行
 curl -s -H "Authorization: Bearer ***" \
-  "https://api.github.com/repos/mickeyttsc/ekko-studio-fpk/actions/runs?per_page=5"
+  "https://api.github.com/repos/mickeyttsc/pkg-desk/actions/runs?per_page=5"
 ```
 
 下载最新包：
 
 ```bash
-# 滚动最新版
-curl -fL -o fnos-ekko-studio.fpk \
-  https://github.com/mickeyttsc/ekko-studio-fpk/releases/download/latest/fnos-ekko-studio.fpk
-
 # 固定版本
 curl -fL -o fnos-ekko-studio_v0.7.35-1.fpk \
-  https://github.com/mickeyttsc/ekko-studio-fpk/releases/download/v0.7.35-1/fnos-ekko-studio_v0.7.35-1.fpk
+  https://github.com/mickeyttsc/pkg-desk/releases/download/v0.7.35-1/fnos-ekko-studio_v0.7.35-1.fpk
 ```
 
 ---
@@ -132,7 +128,7 @@ python3 scripts/detect-upstream.py sha256 0.7.35
 python3 scripts/validate-gh-workflows.py .github/workflows
 
 # 回读 Release 附件（验收标准：附件存在且能下载，不是 workflow 显示 success）
-GITHUB_REPOSITORY=mickeyttsc/ekko-studio-fpk GITHUB_TOKEN=$TOK \
+GITHUB_REPOSITORY=mickeyttsc/pkg-desk GITHUB_TOKEN=$TOK \
   python3 scripts/verify-release-asset.py v0.7.35-1 dist/fnos-ekko-studio_v0.7.35-1.fpk
 ```
 

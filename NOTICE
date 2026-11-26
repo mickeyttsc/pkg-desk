@@ -1,0 +1,86 @@
+NOTICE
+======
+
+This repository packages the software "Ekko Studio" (formerly Hermes Studio /
+Hermes Web UI), licensed under the Business Source License 1.1. A verbatim copy
+of that license is in the file LICENSE in this repository.
+
+Upstream
+--------
+Project : Ekko Studio
+Source  : https://github.com/EKKOLearnAI/ekko-studio
+Licensor: EKKOLearnAI
+
+This repository is an independent packaging effort for fnOS (飞牛 OS). It is not
+affiliated with, endorsed by, or maintained by the upstream project.
+
+Nature of use
+-------------
+Non-commercial. No payment is requested or accepted, there is no paid tier, no
+advertising, and no account is required. The installers published here are
+provided free of charge, consistent with the Additional Use Grant in the
+upstream license ("non-commercial purposes, including personal use, education,
+and research").
+
+No license check, entitlement, paywall or authentication of the upstream
+software is bypassed, disabled or circumvented.
+
+Modifications
+-------------
+The packaged application is a modified build of the upstream work. The
+modifications are limited to deployment concerns and are made available under
+the same Business Source License 1.1 as the upstream work. As of this NOTICE,
+they are:
+
+1. Frame embedding
+   The upstream server refuses to be rendered inside an iframe. This package
+   relaxes the `frame-ancestors` / `X-Frame-Options` response headers so the
+   application can be opened inside the fnOS desktop window. Implemented as a
+   build-time pre-patch plus a start-up self-healing check.
+
+2. Network binding and WebSocket
+   Listens on both IPv4 and IPv6, and injects CORS headers so the WebSocket
+   transport works behind a reverse proxy or over IPv6.
+
+3. Port configuration
+   The listening port is configurable from the fnOS application settings
+   instead of being fixed at build time.
+
+4. Installer / configuration wizard
+   Adds fnOS-specific first-run and settings wizards (including an optional
+   WeChat channel toggle).
+
+5. Runtime version alignment
+   On upgrade, the bundled runtime is brought to the version pinned inside the
+   package. Failures roll back automatically. A runtime upgraded later by the
+   user with `hermes update` is never downgraded.
+
+6. Offline dependencies
+   Node modules and Python dependencies required at first start are bundled so
+   that installation does not require network access.
+
+7. Lifecycle hooks
+   fnOS install / upgrade / uninstall callbacks, including three uninstall
+   modes (keep data, remove runtime only, remove everything).
+
+Authoritative source of these modifications is the diff of this repository
+against the corresponding upstream release tag.
+
+How the installers are produced
+-------------------------------
+Each release is built from the upstream project's own published release
+artifacts, downloaded at build time and verified against the upstream-published
+sha256 checksum. No third-party code is bundled.
+
+Distribution
+------------
+Installers are published as release attachments of this repository and are free
+to download. Users are responsible for complying with the upstream license;
+commercial use of the packaged software requires a separate commercial license
+from the Licensor, EKKOLearnAI.
+
+Takedown / contact
+------------------
+If you are a rights holder and object to this distribution, open an issue in
+this repository or contact the distributor and the distribution will be
+stopped.

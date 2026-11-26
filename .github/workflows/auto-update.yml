@@ -22,42 +22,33 @@ name: Auto-update upstream versions
 #    上游探测逻辑集中在 scripts/detect-upstream.py，可在本机直接跑（便于验证）。
 #
 # ─────────────────────────────────────────────────────────────────────────────
-# 为什么是「长驻轮询」而不是普通 cron（2026-10-02 实测，这是本文件的核心设计）
+# 为什么是「每小时一次、单次有界」而不是长驻轮询
 #
-# GitHub 的 `on: schedule` 对公共仓极不可靠，实测：
-#   · 单槽位 '23 */2 * * *'（12 次/天）：162h 内只触发 29/81 次 = 36%
-#   · 29 次触发【0 次】落在预期分钟 :23 上，全部晚 2~59 分钟
-#     → 主体机制是「延迟投递」，不是准点投递
-#   · 改成 '*/5'（288 次/天）后实测 54 分钟 0 触发 → 加密无效
-#   · 同账号另一仓同期也静默 → 不是本仓配置问题，是账号/平台级降权
+# 历史上本文件用过「跑满 5h30m 后 dispatch 自己点火下一棒」的常驻轮询，
+# 目的是对抗 GitHub `on: schedule` 对公共仓的延迟投递（实测守约率约 36%）。
+# 但那种写法会让本仓库 24 小时不间断占用 runner，属于 Actions 使用条款里
+# 明确不建议的用法，风险远大于收益，已废弃。
 #
-# 所以「靠提高 cron 频率来及时跟上上游」这条路走不通。改成：
-#
-#   单次 job 内部【每 TICK_INTERVAL 秒】调一次 scripts/auto-update-tick.sh，
-#   持续到接近 job 时限（JOB_SECONDS），然后退出；
-#   再用 concurrency(cancel-in-progress=false) 让下一次 cron 触发【排队】，
-#   当前 job 一结束就无缝接管。
-#
-# 于是链路对 cron 的要求从「必须按时触发」降级为「每 JOB_SECONDS 内成功点火一次」。
-# 以 6 小时 job + 每 5 分钟 cron 计：要连续 6 小时、72 个槽位全丢才会断，
-# 而实测守约率 36% 下「连续 72 次全丢」概率约 0.64^72 ≈ 1e-14。
-# 即：cron 仍然不可靠，但**链路实际是 24 小时连续覆盖的**。
+# 现在采用的形态：
+#   · cron 每小时一次；
+#   · 单次 job 上限 15 分钟，内部最多跑 3 次 tick（每 5 分钟一次）；
+#   · 不 dispatch 自己，链路不依赖「接力」。
+# cron 仍可能延迟投递，但延迟只影响「发现新版本的时间点」，最坏晚几小时。
+# 对「上游发版 → 出包」这个场景完全够用，且作业边界清晰、可审计。
 #
 # 冗余无害：tick 内部先比对版本，无变化直接退出（幂等）；
 #          build.yml 的 gate 以「本仓是否已有该版本 Release」为幂等键。
 
 on:
   schedule:
-    # 兜底点火：正常情况由长驻 job 自己点火下一棒（自续跑），不依赖 cron。
-    # 这里保留每小时一次，仅用于「链条意外断开」时自动重启。
-    # ⚠️ 不要设成 */5：GitHub 每个 concurrency group 只允许 1 个 running + 1 个
-    #    pending，高频 cron 会把 pending 槽位反复挤掉（表现为大量 cancelled run），
-    #    虽不影响功能但噪音很大。自续跑已保证连续覆盖。
+    # 每小时一次。⚠️ 不要设成 */5：GitHub 每个 concurrency group 只允许
+    # 1 个 running + 1 个 pending，高频 cron 会把 pending 槽位反复挤掉
+    # （表现为大量 cancelled run），噪音大且无收益。
     - cron: '0 * * * *'
   workflow_dispatch:
     inputs:
       single_tick:
-        description: '只跑一次巡检就退出（用于快速验证链路，不进入长驻轮询）'
+        description: '只跑一次巡检就退出（默认 false = 15 分钟内最多跑 3 次）'
         required: false
         default: 'false'
         type: choice
@@ -67,10 +58,9 @@ on:
 
 permissions:
   contents: write
-  actions: write     # 长驻期间主动 dispatch build.yml 需要
+  actions: write     # 检测到新版本时要 dispatch build.yml
 
-# 串行化 + 排队：让下一个 cron 触发等待当前长驻 job 结束，实现无缝续跑。
-# cancel-in-progress 必须 false —— 设 true 会杀掉正在跑的长驻 job，链路直接断。
+# 串行化：同一时间只跑一个巡检 job，避免两次 tick 同时改版本号产生冲突。
 concurrency:
   group: auto-update-upstream
   cancel-in-progress: false
@@ -78,16 +68,16 @@ concurrency:
 jobs:
   poll:
     runs-on: ubuntu-latest
-    # job 时限。GitHub 单 job 上限 6 小时；留 10 分钟余量给收尾与下一次点火。
-    timeout-minutes: 350
+    # 单次有界：15 分钟。不要调大 —— 见文件头「为什么不是长驻轮询」。
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0        # 长驻期间要 rebase，需要完整历史
+          fetch-depth: 0        # tick 内可能要对齐远端，需要完整历史
 
-      - name: Poll upstream continuously
+      - name: Poll upstream
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SINGLE_TICK: ${{ inputs.single_tick }}
@@ -103,48 +93,25 @@ jobs:
           fi
 
           TICK_INTERVAL=300          # 每 5 分钟巡检一次
-          JOB_SECONDS=19800          # 5h30m（留足余量：job 上限 6h + 下一棒启动时间）
+          JOB_SECONDS=780            # 13 分钟（15 分钟上限内留收尾余量，约 3 次 tick）
           START=$(date +%s)
 
-          # ── 自续跑：退出前先点火下一棒 ──────────────────────────────────
-          # 让链路【不依赖 cron】：本 job 结束前主动 dispatch 下一次自己，
-          # 下一棒因 concurrency 排队，本 job 一退出就立刻接管 → 无缝连续覆盖。
-          # 于是 cron 降级为「链条意外断开时的兜底重启」，而非主驱动。
-          # ⚠️ 必须在「还在跑」时点火（退出后进程已结束，无法再发请求）。
-          arm_next() {
-            if [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${GITHUB_REPOSITORY:-}" ]; then
-              echo "本地模式：跳过自续跑"
-              return 0
-            fi
-            CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 -X POST \
-              -H "Authorization: token ${GITHUB_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/auto-update.yml/dispatches" \
-              -d '{"ref":"main"}' 2>/dev/null || echo 000)"
-            if [ "${CODE}" = "204" ]; then
-              echo "✅ 已点火下一棒（自续跑，HTTP 204）"
-            else
-              echo "WARN 自续跑点火失败 HTTP ${CODE}（将由每小时 cron 兜底重启）"
-            fi
-          }
-
-          echo "长驻轮询启动：每 ${TICK_INTERVAL}s 巡检一次，最长 ${JOB_SECONDS}s"
+          echo "巡检启动：每 ${TICK_INTERVAL}s 一次，本次最多 ${JOB_SECONDS}s"
           echo "起止：$(date -u '+%H:%M:%S')Z 起"
 
           i=0
           while :; do
             i=$((i+1))
             echo "──────── tick #${i} ────────"
-            bash scripts/auto-update-tick.sh || echo "tick 返回非零，继续（长驻不因单次失败中断）"
+            bash scripts/auto-update-tick.sh || echo "tick 返回非零，继续（单次失败不中断）"
 
             NOW=$(date +%s)
             ELAPSED=$((NOW - START))
             if [ "${ELAPSED}" -ge "${JOB_SECONDS}" ]; then
-              echo "已达本次 job 时限（${ELAPSED}s），点火下一棒后正常退出"
-              arm_next
+              echo "已达本次 job 时限（${ELAPSED}s），正常退出"
               break
             fi
             sleep "${TICK_INTERVAL}"
           done
 
-          echo "长驻轮询结束：共 ${i} 次 tick"
+          echo "巡检结束：共 ${i} 次 tick（下一轮由每小时 cron 拉起）"

@@ -258,7 +258,7 @@ ensure_fpk_ci_watchdog() {
 #       上游最新「可打包」版本与本仓最新 Release，落后就 dispatch auto-update.yml。
 # 静默：已是最新 / 探测失败 → 无输出退出。有 CI 在跑时不点火，避免并发覆盖 Release。
 set +e
-REPO="mickeyttsc/ekko-studio-fpk"
+REPO="mickeyttsc/pkg-desk"
 UPSTREAM="EKKOLearnAI/ekko-studio"
 WORKFLOW="auto-update.yml"
 LOG="${TRIM_PKGVAR}/fpk-ci-watchdog.log"

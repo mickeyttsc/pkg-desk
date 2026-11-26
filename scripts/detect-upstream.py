@@ -38,7 +38,7 @@ API = "https://api.github.com"
 def _get(url, raw=False, timeout=60):
     req = urllib.request.Request(url)
     req.add_header("Accept", "application/vnd.github.raw" if raw else "application/vnd.github+json")
-    req.add_header("User-Agent", "ekko-studio-fpk-detect")
+    req.add_header("User-Agent", "pkg-desk-detect")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token:
         req.add_header("Authorization", "token %s" % token)
