@@ -454,9 +454,13 @@ fi
 echo "✅ 构建期/运行时补丁脚本同源（无副本漂移）"
 # ③ bundled 产物出厂即带补丁（fail-closed：内层 index.js 必须无 DENY/none）
 #    grep -c 读完全部输入不早退，无 SIGPIPE 风险，可安全用于管道。
-XFO_DENY_LEFT="$(tar xzOf "$TMP/app.tgz" node/lib/node_modules/hermes-web-ui/dist/server/index.js 2>/dev/null | grep -c '"X-Frame-Options","DENY"' || true)"
+#   ⚠️ 上游 web-ui 0.8.25 起把 XFO 改成三元形态 `"X-Frame-Options",r?`SAMEORIGIN`:"DENY"`，
+#      字面量断言（'"X-Frame-Options","DENY"'）在新产物上恒为 0 → 误判成「未打补丁」。
+#      判据改为「同一个 set 调用、首个参数是 X-Frame-Options、值里有 DENY/ALLOWALL 字面量」，
+#      与 scripts/patch-frame-headers.js 的 XFO_ANY 保持同一口径（ERE 不支持下限惰性量词，用贪婪）。
+XFO_DENY_LEFT="$(tar xzOf "$TMP/app.tgz" node/lib/node_modules/hermes-web-ui/dist/server/index.js 2>/dev/null | grep -cE '"X-Frame-Options",[^;{}]{0,120}"DENY"' || true)"
 FA_NONE_LEFT="$(tar xzOf "$TMP/app.tgz" node/lib/node_modules/hermes-web-ui/dist/server/index.js 2>/dev/null | grep -c "frame-ancestors 'none'" || true)"
-ALLOWALL_N="$(tar xzOf "$TMP/app.tgz" node/lib/node_modules/hermes-web-ui/dist/server/index.js 2>/dev/null | grep -c '"X-Frame-Options","ALLOWALL"' || true)"
+ALLOWALL_N="$(tar xzOf "$TMP/app.tgz" node/lib/node_modules/hermes-web-ui/dist/server/index.js 2>/dev/null | grep -cE '"X-Frame-Options",[^;{}]{0,120}"ALLOWALL"' || true)"
 if [ "${XFO_DENY_LEFT:-0}" != "0" ] || [ "${FA_NONE_LEFT:-0}" != "0" ] || [ "${ALLOWALL_N:-0}" = "0" ]; then
     echo "::error:: bundled index.js 未打 iframe 补丁（XFO DENY 残留=${XFO_DENY_LEFT}, frame-ancestors none 残留=${FA_NONE_LEFT}, ALLOWALL=${ALLOWALL_N}）—— 全新安装桌面小窗即空白，构建中止"
     exit 1
