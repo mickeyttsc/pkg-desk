@@ -733,6 +733,20 @@ finally:
 PY
 }
 
+# ── 打包前移除内嵌源码的 .git ────────────────────────────────────────────────
+# 这个 .git 是 build.yml 在 app/hermes-agent-src 里 `git init` 出来的，只为记录
+# 上游提交号；它【不该进包】，安装侧 cmd/install_callback 明确写了「无 .git 也要
+# git init」，自己会重建。
+# ⛔ 不删会偶发打不出包：构建期间 git 自动 gc 会清掉松散对象（objects/xx），
+#    fnpack 复制阶段 lstat 到已删除的对象直接报
+#    `lstat .../.git/objects/bc/3b0a...: no such file or directory` → Packing failed。
+#    已实际撞过（2026-11-27，agent v0.23.4 那轮）。
+# 放在打包前统一删，fnpack 与 tar 兜底两条路径行为一致。
+if [ -d app/hermes-agent-src/.git ]; then
+    rm -rf app/hermes-agent-src/.git
+    echo "🧹 已移除 app/hermes-agent-src/.git（不入包；避免 gc 竞态导致打包中断）"
+fi
+
 # ── 探测 fnpack ──
 FNPACK=""
 for cand in "$ROOT/fnpack.exe" "$ROOT/fnpack" fnpack fnpack.exe; do
